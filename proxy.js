@@ -66,7 +66,8 @@ function sendCors(res, statusCode = 200, extra = {}) {
 // ---- yt-dlp arguments shared by all requests ----
 const ytdlpBaseArgs = [
   "--no-playlist",
-  "-f", "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio",
+  "-f", "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best[protocol=https][ext=mp4]/best[protocol=https]",
+  "--remote-components", "ejs:github",
 ];
 
 // YouTube needs a JavaScript runtime for some formats. Deno is used by default
@@ -74,7 +75,6 @@ const ytdlpBaseArgs = [
 const nodeMajor = parseInt(process.versions.node.split(".")[0], 10);
 if (nodeMajor >= 22) {
   ytdlpBaseArgs.push("--js-runtimes", `node:${process.execPath}`);
-  ytdlpBaseArgs.push("--remote-components", "ejs:github");
 }
 
 // YouTube blocks some IP addresses with "Sign in to confirm you are not a bot".
@@ -94,36 +94,59 @@ const CACHE_TTL_MS = 5 * 60 * 60 * 1000; // 5 hours (YouTube URLs valid ~6h)
 // In-flight promises to prevent duplicate yt-dlp spawns for the same videoId
 const streamInFlight = new Map();
 
-function resolveViaYtDlp(videoId) {
+// YouTube answers some videos (music, age-gated) with "Sign in to confirm
+// you're not a bot" for some clients. Try the default client first, then
+// fall back to other clients. Set YTDLP_PLAYER_CLIENT to force one client.
+const PLAYER_CLIENTS = process.env.YTDLP_PLAYER_CLIENT
+  ? [process.env.YTDLP_PLAYER_CLIENT]
+  : [null, "ios_music", "web_embedded"];
+
+function runYtDlp(videoId, client) {
+  return new Promise((resolve, reject) => {
+    const args = [...ytdlpBaseArgs];
+    if (client) args.push("--extractor-args", `youtube:player_client=${client}`);
+    args.push("--get-url", `https://www.youtube.com/watch?v=${videoId}`);
+    execFile("yt-dlp", args, { timeout: 45000 }, (err, stdout, stderr) => {
+      if (err) { reject({ err, stderr, client }); return; }
+      const audioUrl = stdout.trim().split("\n")[0];
+      if (!audioUrl) {
+        reject({ err: new Error("yt-dlp returned no URL"), stderr, client });
+        return;
+      }
+      resolve(audioUrl);
+    });
+  });
+}
+
+async function resolveViaYtDlp(videoId) {
   // Return cached URL if still valid
   const cached = streamCache.get(videoId);
   if (cached && cached.expires > Date.now()) {
     console.info(`[stream] cache hit ${videoId}`);
-    return Promise.resolve(cached.url);
+    return cached.url;
   }
   // Reuse an in-flight resolution if one is already running
   if (streamInFlight.has(videoId)) {
     console.info(`[stream] joining in-flight ${videoId}`);
     return streamInFlight.get(videoId);
   }
-  // Spawn yt-dlp
-  const promise = new Promise((resolve, reject) => {
-    const ytUrl = `https://www.youtube.com/watch?v=${videoId}`;
-    execFile(
-      "yt-dlp",
-      [...ytdlpBaseArgs, "--get-url", ytUrl],
-      { timeout: 45000 },
-      (err, stdout, stderr) => {
-        streamInFlight.delete(videoId);
-        if (err) { reject({ err, stderr }); return; }
-        const audioUrl = stdout.trim().split("\n")[0];
-        if (!audioUrl) { reject({ err: new Error("yt-dlp returned no URL") }); return; }
+  const promise = (async () => {
+    let lastError;
+    for (const client of PLAYER_CLIENTS) {
+      try {
+        const audioUrl = await runYtDlp(videoId, client);
+        console.info(`[stream] resolved ${videoId} (client: ${client || "default"})`);
         streamCache.set(videoId, { url: audioUrl, expires: Date.now() + CACHE_TTL_MS });
-        resolve(audioUrl);
+        return audioUrl;
+      } catch (e) {
+        lastError = e;
+        console.warn(`[stream] client ${client || "default"} failed for ${videoId}: ${e.err.message}`);
       }
-    );
-  });
+    }
+    throw lastError;
+  })();
   streamInFlight.set(videoId, promise);
+  promise.catch(() => {}).finally(() => streamInFlight.delete(videoId));
   return promise;
 }
 

@@ -25,11 +25,16 @@ The workflow is in `.github/workflows/proxy.yml`.
 
 ## If `/stream/<videoId>` returns "Sign in to confirm you're not a bot"
 
-YouTube blocks some IP addresses, and it needs a JavaScript runtime now.
+YouTube sometimes sends this check for one video, one client, or one IP.
 
+- **Client fallback (automatic).** `proxy.js` tries the default yt-dlp client,
+  then `ios_music`, then `web_embedded`. Some videos fail on every client
+  except one. `web_embedded` returns only a muxed MP4 with audio, which still
+  plays in an audio element. Set `YTDLP_PLAYER_CLIENT=ios_music` to force one
+  client.
 - **JavaScript runtime.** `proxy.js` uses Node.js 22+ as the runtime when it
   can. Else install Deno (`deno`), which `yt-dlp` finds by itself.
-- **Sign-in check.** The reliable fix is cookies from a signed-in YouTube
+- **Sign-in check.** If all clients fail, use cookies from a signed-in YouTube
   account. Use a throwaway account: YouTube can block the account that sends
   these cookies.
 
