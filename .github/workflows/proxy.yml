@@ -1,0 +1,60 @@
+name: proxy
+
+on:
+  workflow_dispatch:       # start by hand from the Actions tab
+  schedule:
+    - cron: "0 */5 * * *"  # restart every 5 hours (job max is 6h)
+
+jobs:
+  proxy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          set -e
+          curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux -o yt-dlp
+          sudo mv yt-dlp /usr/local/bin/yt-dlp
+          sudo chmod +x /usr/local/bin/yt-dlp
+          curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o cloudflared
+          sudo mv cloudflared /usr/local/bin/cloudflared
+          sudo chmod +x /usr/local/bin/cloudflared
+          yt-dlp --version
+          cloudflared --version
+
+      - name: Run proxy + tunnel
+        run: |
+          node proxy.js &
+          PROXY_PID=$!
+          sleep 2
+          curl -fsS http://127.0.0.1:8080/ping
+          cloudflared tunnel --url http://127.0.0.1:8080 > cf.log 2>&1 &
+          CF_PID=$!
+
+          URL=""
+          for i in $(seq 1 30); do
+            URL=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' cf.log | head -n1 || true)
+            [ -n "$URL" ] && break
+            sleep 2
+          done
+
+          if [ -z "$URL" ]; then
+            echo "Could not read the tunnel URL. cloudflared log:"
+            cat cf.log
+            kill $PROXY_PID $CF_PID 2>/dev/null || true
+            exit 1
+          fi
+
+          echo "PUBLIC URL: $URL"
+          {
+            echo "### Proxy URL"
+            echo ""
+            echo "$URL"
+            echo ""
+            echo "Test it: \`$URL/ping\` must return \`pong\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # Keep the job alive until the 350 minute timeout ends it.
+          while true; do sleep 60; done
