@@ -63,6 +63,30 @@ function sendCors(res, statusCode = 200, extra = {}) {
   res.writeHead(statusCode, { ...CORS_HEADERS, ...extra });
 }
 
+// ---- yt-dlp arguments shared by all requests ----
+const ytdlpBaseArgs = [
+  "--no-playlist",
+  "-f", "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio",
+];
+
+// YouTube needs a JavaScript runtime for some formats. Deno is used by default
+// when it is installed. If this Node.js is 22 or newer, use it as the runtime.
+const nodeMajor = parseInt(process.versions.node.split(".")[0], 10);
+if (nodeMajor >= 22) {
+  ytdlpBaseArgs.push("--js-runtimes", `node:${process.execPath}`);
+  ytdlpBaseArgs.push("--remote-components", "ejs:github");
+}
+
+// YouTube blocks some IP addresses with "Sign in to confirm you are not a bot".
+// Cookies from a signed-in YouTube account remove this check.
+//   YTDLP_COOKIES_FILE=/path/to/cookies.txt    (Netscape cookies.txt)
+//   YTDLP_COOKIES_FROM_BROWSER=chrome          (local browser cookies)
+if (process.env.YTDLP_COOKIES_FILE) {
+  ytdlpBaseArgs.push("--cookies", process.env.YTDLP_COOKIES_FILE);
+} else if (process.env.YTDLP_COOKIES_FROM_BROWSER) {
+  ytdlpBaseArgs.push("--cookies-from-browser", process.env.YTDLP_COOKIES_FROM_BROWSER);
+}
+
 // ---- URL cache: videoId → { url, expires } ----
 const streamCache = new Map();
 const CACHE_TTL_MS = 5 * 60 * 60 * 1000; // 5 hours (YouTube URLs valid ~6h)
@@ -87,8 +111,8 @@ function resolveViaYtDlp(videoId) {
     const ytUrl = `https://www.youtube.com/watch?v=${videoId}`;
     execFile(
       "yt-dlp",
-      ["--no-playlist", "-f", "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio", "--get-url", ytUrl],
-      { timeout: 20000 },
+      [...ytdlpBaseArgs, "--get-url", ytUrl],
+      { timeout: 45000 },
       (err, stdout, stderr) => {
         streamInFlight.delete(videoId);
         if (err) { reject({ err, stderr }); return; }

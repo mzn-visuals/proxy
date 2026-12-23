@@ -24,8 +24,22 @@ jobs:
           yt-dlp --version
           cloudflared --version
 
-      - name: Run proxy + tunnel
+      - name: Install deno (JavaScript runtime for yt-dlp)
         run: |
+          curl -fsSL https://deno.land/install.sh | sh
+          echo "$HOME/.deno/bin" >> "$GITHUB_PATH"
+
+      - name: Run proxy + tunnel
+        env:
+          YTDLP_COOKIES: ${{ secrets.YTDLP_COOKIES }}
+        run: |
+          # Optional: YouTube may ask for a sign-in. If the repo secret
+          # YTDLP_COOKIES holds a cookies.txt file, write it for yt-dlp.
+          if [ -n "$YTDLP_COOKIES" ]; then
+            printf '%s' "$YTDLP_COOKIES" > cookies.txt
+            export YTDLP_COOKIES_FILE=cookies.txt
+          fi
+
           node proxy.js &
           PROXY_PID=$!
           sleep 2

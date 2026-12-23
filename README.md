@@ -23,6 +23,36 @@ The workflow is in `.github/workflows/proxy.yml`.
 4. Test it: open `<URL>/ping`. It must return `pong`.
 5. In your HTML app, set the proxy base URL (`LOCAL_PROXY`) to that URL.
 
+## If `/stream/<videoId>` returns "Sign in to confirm you're not a bot"
+
+YouTube blocks some IP addresses, and it needs a JavaScript runtime now.
+
+- **JavaScript runtime.** `proxy.js` uses Node.js 22+ as the runtime when it
+  can. Else install Deno (`deno`), which `yt-dlp` finds by itself.
+- **Sign-in check.** The reliable fix is cookies from a signed-in YouTube
+  account. Use a throwaway account: YouTube can block the account that sends
+  these cookies.
+
+**Local run, read cookies from a browser:**
+
+```bash
+YTDLP_COOKIES_FROM_BROWSER=chrome node proxy.js
+# or edge, firefox, brave
+```
+
+Close the browser first if Windows locks the cookie file.
+
+**With a cookies.txt file** (export it with a browser extension in Netscape
+format):
+
+```bash
+YTDLP_COOKIES_FILE=cookies.txt node proxy.js
+```
+
+**On GitHub Actions:** paste the full `cookies.txt` content into the repo
+secret `YTDLP_COOKIES`. The workflow writes it to a file on the runner.
+Cookies expire, so replace the secret when the error comes back.
+
 ## Limits
 
 - The tunnel URL is random on each run. It changes every time the workflow starts.
