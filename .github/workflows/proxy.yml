@@ -35,8 +35,15 @@ jobs:
         run: |
           # Optional: YouTube may ask for a sign-in. If the repo secret
           # YTDLP_COOKIES holds a cookies.txt file, write it for yt-dlp.
+          # Plain Netscape text works. If the file is too big for a secret
+          # (over 48 KB), store it as gzip + base64 instead.
           if [ -n "$YTDLP_COOKIES" ]; then
-            printf '%s' "$YTDLP_COOKIES" > cookies.txt
+            if printf '%s' "$YTDLP_COOKIES" | grep -q "Netscape"; then
+              printf '%s\n' "$YTDLP_COOKIES" > cookies.txt
+            else
+              printf '%s' "$YTDLP_COOKIES" | base64 -d | gunzip > cookies.txt
+            fi
+            echo "cookies.txt written ($(wc -c < cookies.txt) bytes)"
             export YTDLP_COOKIES_FILE=cookies.txt
           fi
 

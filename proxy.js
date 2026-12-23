@@ -153,7 +153,8 @@ async function resolveViaYtDlp(videoId) {
 const server = http.createServer((req, res) => {
   // ---- /stream/:videoId — resolve audio URL via yt-dlp (cached) ----
   // Returns JSON: { url: "https://..." } or { error: "..." }
-  const streamMatch = req.url.match(/^\/stream\/([A-Za-z0-9_-]{11})(\?.*)?$/);
+  // Leading double slashes (for example "//ping") are tolerated.
+  const streamMatch = req.url.match(/^\/+stream\/([A-Za-z0-9_-]{11})(\?.*)?$/);
   if (streamMatch) {
     sendCors(res, 200, { "Content-Type": "application/json" });
     const videoId = streamMatch[1];
@@ -171,7 +172,7 @@ const server = http.createServer((req, res) => {
 
   // ---- /prewarm/:videoId — fire-and-forget, returns immediately ----
   // Called on hover so yt-dlp runs before the user clicks
-  const prewarmMatch = req.url.match(/^\/prewarm\/([A-Za-z0-9_-]{11})(\?.*)?$/);
+  const prewarmMatch = req.url.match(/^\/+prewarm\/([A-Za-z0-9_-]{11})(\?.*)?$/);
   if (prewarmMatch) {
     sendCors(res, 200, { "Content-Type": "application/json" });
     const videoId = prewarmMatch[1];
@@ -188,7 +189,7 @@ const server = http.createServer((req, res) => {
   }
 
   // ---- /ping — liveness check used by the HTML to detect the proxy ----
-  if (req.url === "/ping" || req.url === "/ping?") {
+  if (/^\/+ping\/*(\?.*)?$/.test(req.url)) {
     sendCors(res, 200, { "Content-Type": "text/plain" });
     res.end("pong");
     return;
@@ -206,7 +207,7 @@ const server = http.createServer((req, res) => {
   try {
     parsedUrl = new URL(req.url, `http://localhost:${PORT}`);
   } catch (e) {
-    res.writeHead(400, { "Content-Type": "text/plain" });
+    res.writeHead(400, { ...CORS_HEADERS, "Content-Type": "text/plain" });
     res.end("Bad request URL");
     return;
   }
@@ -214,7 +215,7 @@ const server = http.createServer((req, res) => {
   const host = parsedUrl.searchParams.get("__host");
   if (!host) {
     // No __host = direct browser navigation to the proxy — just explain
-    res.writeHead(200, { "Content-Type": "text/plain" });
+    res.writeHead(200, { ...CORS_HEADERS, "Content-Type": "text/plain" });
     res.end(
       "CRT Audio Sculptures local proxy is running.\n" +
       "Send requests with ?__host=<target-host> to forward them.\n"

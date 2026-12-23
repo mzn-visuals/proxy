@@ -58,6 +58,23 @@ YTDLP_COOKIES_FILE=cookies.txt node proxy.js
 secret `YTDLP_COOKIES`. The workflow writes it to a file on the runner.
 Cookies expire, so replace the secret when the error comes back.
 
+A GitHub secret holds about 48 KB at most. A `cookies.txt` file is often
+bigger. Then store it compressed as one line of gzip + base64:
+
+```bash
+gzip -c cookies.txt | base64 -w0 > cookies.b64
+```
+
+Paste the content of `cookies.b64` (one long line) into the secret. The
+workflow sees that it is not plain text and decodes it back to `cookies.txt`.
+
+Smaller option: keep only the lines for YouTube. This often fits plain text:
+
+```bash
+grep -E '^#|youtube\.com' cookies.txt > cookies-small.txt
+wc -c cookies-small.txt
+```
+
 ## Limits
 
 - The tunnel URL is random on each run. It changes every time the workflow starts.

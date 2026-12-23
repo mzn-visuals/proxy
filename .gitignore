@@ -1,0 +1,8 @@
+# Never push cookies to GitHub. They work like your YouTube password.
+cookies.txt
+*.cookies.txt
+cookies*.txt
+cookies*.b64
+
+# Local tunnel log
+cf.log
